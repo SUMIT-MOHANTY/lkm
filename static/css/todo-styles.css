@@ -1,0 +1,42 @@
+.todo-item {
+    display: flex;
+    align-items: center;
+    padding: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+.todo-item.completed {
+    opacity: 0.6;
+}
+
+.todo-item.completed .todo-text {
+    text-decoration: line-through;
+}
+
+.todo-actions {
+    margin-left: auto;
+}
+
+.edit-input {
+    width: 200px;
+    margin-right: 10px;
+    padding: 5px;
+}
+
+#loading, #error-message {
+    padding: 10px;
+    margin: 10px 0;
+    border-radius: 4px;
+    text-align: center;
+}
+
+#loading {
+    background-color: #f0f0f0;
+    display: none;
+}
+
+#error-message {
+    background-color: #ffebee;
+    color: #c62828;
+    display: none;
+}

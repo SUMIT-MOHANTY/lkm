@@ -1,10 +1,369 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Todo App</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Todo List</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .task-item {
+            transition: all 0.3s ease;
+        }
+        .task-item.completed {
+            opacity: 0.6;
+            text-decoration: line-through;
+        }
+        .task-item:hover {
+            background-color: #f8f9fa;
+        }
+        .loading-spinner {
+            display: none;
+        }
+        .alert-container {
+            max-width: 600px;
+            margin: 20px auto;
+        }
+        @media (max-width: 576px) {
+            .task-text {
+                font-size: 0.9rem;
+            }
+            .btn-group-sm > .btn {
+                font-size: 0.75rem;
+            }
+        }
+    </style>
 </head>
 <body>
-    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <div class="container mt-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <h1 class="text-center mb-4">My Todo List</h1>
+
+                <!-- Alert Container -->
+                <div id="alertContainer" class="alert-container"></div>
+
+                <!-- Task Input Form -->
+                <div class="card mb-4">
+                    <div class="card-body">
+                        <form id="taskForm">
+                            <div class="input-group">
+                                <input type="text"
+                                       id="taskInput"
+                                       class="form-control"
+                                       placeholder="What needs to be done?"
+                                       maxlength="200"
+                                       aria-label="New task input"
+                                       required>
+                                <button type="submit"
+                                        class="btn btn-primary"
+                                        id="addButton"
+                                        aria-label="Add new task">
+                                    <span id="addButtonText">Add Task</span>
+                                    <span class="spinner-border spinner-border-sm loading-spinner"
+                                          id="loadingSpinner"
+                                          role="status"
+                                          aria-hidden="true"></span>
+                                </button>
+                            </div>
+                            <div class="invalid-feedback" id="inputError" style="display: none;">
+                                Please enter a valid task.
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Task List -->
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Tasks <span class="badge bg-secondary" id="taskCount">0</span></h5>
+                    </div>
+                    <ul id="taskList" class="list-group list-group-flush" role="list" aria-live="polite">
+                        <!-- Tasks will be populated here -->
+                    </ul>
+                    <div id="emptyState" class="text-center p-4" style="display: none;">
+                        <p class="text-muted">No tasks yet. Add your first task above!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Task Item Template -->
+    <template id="taskTemplate">
+        <li class="list-group-item task-item" role="listitem">
+            <div class="d-flex justify-content-between align-items-center">
+                <div class="d-flex align-items-center flex-grow-1">
+                    <input type="checkbox"
+                           class="form-check-input me-3"
+                           aria-label="Mark task as complete">
+                    <span class="task-text flex-grow-1" role="text"></span>
+                    <input type="text"
+                           class="form-control d-none"
+                           maxlength="200"
+                           style="max-width: 300px;">
+                </div>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Task actions">
+                    <button type="button"
+                            class="btn btn-outline-primary edit-btn"
+                            aria-label="Edit task">
+                        Edit
+                    </button>
+                    <button type="button"
+                            class="btn btn-outline-danger delete-btn"
+                            aria-label="Delete task">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </li>
+    </template>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        class TodoApp {
+            constructor() {
+                this.tasks = JSON.parse(localStorage.getItem('tasks') || '[]');
+                this.taskId = parseInt(localStorage.getItem('taskId') || '0');
+                this.initializeElements();
+                this.bindEvents();
+                this.renderTasks();
+            }
+
+            initializeElements() {
+                this.taskForm = document.getElementById('taskForm');
+                this.taskInput = document.getElementById('taskInput');
+                this.taskList = document.getElementById('taskList');
+                this.taskCount = document.getElementById('taskCount');
+                this.emptyState = document.getElementById('emptyState');
+                this.loadingSpinner = document.getElementById('loadingSpinner');
+                this.addButtonText = document.getElementById('addButtonText');
+                this.alertContainer = document.getElementById('alertContainer');
+                this.inputError = document.getElementById('inputError');
+            }
+
+            bindEvents() {
+                this.taskForm.addEventListener('submit', (e) => this.handleSubmit(e));
+                this.taskList.addEventListener('click', (e) => this.handleTaskAction(e));
+                this.taskList.addEventListener('change', (e) => {
+                    if (e.target.type === 'checkbox') {
+                        this.toggleTask(e);
+                    }
+                });
+            }
+
+            showAlert(message, type = 'info') {
+                const alertDiv = document.createElement('div');
+                alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+                alertDiv.innerHTML = `
+                    ${this.escapeHtml(message)}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                `;
+                this.alertContainer.appendChild(alertDiv);
+
+                // Auto-dismiss after 5 seconds
+                setTimeout(() => alertDiv.remove(), 5000);
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            setLoading(isLoading) {
+                if (isLoading) {
+                    this.loadingSpinner.style.display = 'inline-block';
+                    this.addButtonText.textContent = 'Adding...';
+                    document.getElementById('addButton').disabled = true;
+                } else {
+                    this.loadingSpinner.style.display = 'none';
+                    this.addButtonText.textContent = 'Add Task';
+                    document.getElementById('addButton').disabled = false;
+                }
+            }
+
+            validateInput(text) {
+                return text && text.trim().length > 0;
+            }
+
+            showValidationError() {
+                this.inputError.style.display = 'block';
+                this.taskInput.classList.add('is-invalid');
+            }
+
+            hideValidationError() {
+                this.inputError.style.display = 'none';
+                this.taskInput.classList.remove('is-invalid');
+            }
+
+            handleSubmit(e) {
+                e.preventDefault();
+                const taskText = this.taskInput.value.trim();
+
+                if (!this.validateInput(taskText)) {
+                    this.showValidationError();
+                    this.showAlert('Please enter a valid task.', 'warning');
+                    return;
+                }
+
+                this.hideValidationError();
+                this.setLoading(true);
+
+                // Simulate async operation
+                setTimeout(() => {
+                    this.createTask(taskText);
+                    this.taskInput.value = '';
+                    this.setLoading(false);
+                    this.showAlert('Task added successfully!', 'success');
+                }, 300);
+            }
+
+            createTask(text) {
+                const task = {
+                    id: ++this.taskId,
+                    text: text,
+                    completed: false,
+                    createdAt: new Date().toISOString()
+                };
+                this.tasks.unshift(task);
+                this.saveTasks();
+                this.renderTasks();
+            }
+
+            toggleTask(e) {
+                const taskItem = e.target.closest('.task-item');
+                const taskId = parseInt(taskItem.dataset.id);
+                const task = this.tasks.find(t => t.id === taskId);
+
+                if (task) {
+                    task.completed = e.target.checked;
+                    taskItem.classList.toggle('completed');
+                    this.saveTasks();
+
+                    const action = task.completed ? 'completed' : 'uncompleted';
+                    this.showAlert(`Task ${action}!`, 'info');
+                }
+            }
+
+            handleTaskAction(e) {
+                const btn = e.target;
+                const taskItem = btn.closest('.task-item');
+                const taskId = parseInt(taskItem.dataset.id);
+
+                if (btn.classList.contains('delete-btn')) {
+                    this.deleteTask(taskId);
+                } else if (btn.classList.contains('edit-btn')) {
+                    this.startEdit(taskItem);
+                } else if (btn.classList.contains('save-btn')) {
+                    this.saveEdit(taskItem, taskId);
+                } else if (btn.classList.contains('cancel-btn')) {
+                    this.cancelEdit(taskItem);
+                }
+            }
+
+            deleteTask(taskId) {
+                if (confirm('Are you sure you want to delete this task?')) {
+                    this.tasks = this.tasks.filter(t => t.id !== taskId);
+                    this.saveTasks();
+                    this.renderTasks();
+                    this.showAlert('Task deleted successfully!', 'warning');
+                }
+            }
+
+            startEdit(taskItem) {
+                const textSpan = taskItem.querySelector('.task-text');
+                const editInput = taskItem.querySelector('input[type="text"]');
+                const btnGroup = taskItem.querySelector('.btn-group');
+
+                textSpan.classList.add('d-none');
+                editInput.classList.remove('d-none');
+                editInput.value = textSpan.textContent.trim();
+                editInput.focus();
+
+                // Disable checkbox during editing
+                taskItem.querySelector('.form-check-input').disabled = true;
+
+                // Change buttons
+                btnGroup.innerHTML = `
+                    <button type="button" class="btn btn-success btn-sm save-btn" aria-label="Save changes">Save</button>
+                    <button type="button" class="btn btn-secondary btn-sm cancel-btn" aria-label="Cancel edit">Cancel</button>
+                `;
+            }
+
+            saveEdit(taskItem, taskId) {
+                const editInput = taskItem.querySelector('input[type="text"]');
+                const newText = editInput.value.trim();
+
+                if (!this.validateInput(newText)) {
+                    this.showAlert('Please enter a valid task.', 'warning');
+                    return;
+                }
+
+                const task = this.tasks.find(t => t.id === taskId);
+                if (task) {
+                    task.text = newText;
+                    this.saveTasks();
+                    this.renderTasks();
+                    this.showAlert('Task updated successfully!', 'success');
+                }
+            }
+
+            cancelEdit(taskItem) {
+                this.renderTasks();
+            }
+
+            saveTasks() {
+                localStorage.setItem('tasks', JSON.stringify(this.tasks));
+                localStorage.setItem('taskId', this.taskId.toString());
+            }
+
+            renderTasks() {
+                this.taskList.innerHTML = '';
+                this.taskCount.textContent = this.tasks.length;
+
+                if (this.tasks.length === 0) {
+                    this.emptyState.style.display = 'block';
+                } else {
+                    this.emptyState.style.display = 'none';
+                }
+
+                this.tasks.forEach(task => {
+                    const template = document.getElementById('taskTemplate');
+                    const taskElement = template.content.cloneNode(true);
+
+                    const taskItem = taskElement.querySelector('.task-item');
+                    taskItem.dataset.id = task.id;
+
+                    if (task.completed) {
+                        taskItem.classList.add('completed');
+                        taskItem.querySelector('.form-check-input').checked = true;
+                    }
+
+                    taskItem.querySelector('.task-text').textContent = task.text;
+
+                    // Set input name for editing
+                    taskItem.querySelector('input[type="text"]').name = `task-${task.id}`;
+
+                    this.taskList.appendChild(taskElement);
+                });
+            }
+        }
+
+        // Initialize the app when DOM is ready
+        document.addEventListener('DOMContentLoaded', () => {
+            new TodoApp();
+        });
+
+        // Handle offline storage availability
+        if (!window.localStorage) {
+            console.warn('Local storage not available. Tasks will not persist.');
+            document.getElementById('alertContainer').innerHTML = `
+                <div class="alert alert-warning">
+                    Local storage is not available. Your tasks will not be saved between sessions.
+                </div>
+            `;
+        }
+    </script>
 </body>
 </html>
+<link rel="stylesheet" href="{{ url_for(static, filename=css/todo-styles.css) }}">
